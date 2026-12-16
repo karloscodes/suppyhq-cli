@@ -77,9 +77,9 @@ suppyhq customer <id>            # one customer, with purchases
 suppyhq customers                # list customers
 ```
 
-`--search`, `--customer`, and `suppyhq customer` need CLI v0.4.9 or later. In MCP: `suppyhq_conversations` `list` takes `q` and `customer_id`, and `suppyhq_customers` has `show`.
+`--search`, `--customer`, and `suppyhq customer` need CLI v0.4.9 or later. In MCP: `suppyhq_conversations` `list` takes `q` and `customer_id`, and `suppyhq_customers` has `show`. An older CLI ignores the search and the customer, in the CLI and in MCP, and lists the whole inbox. Check `suppyhq --version` once, and run `suppyhq upgrade` when it is older.
 
-All return JSON. Pipe through `jq` for filtering, or feed straight into an LLM for summarization.
+All return JSON. To filter with `jq`, add `--agent`: without it, piped output is wrapped in `{ok, data, summary, breadcrumbs}`.
 
 ### Where a conversation sits
 
@@ -155,7 +155,9 @@ The operator reads the customer's past before they answer. Do the same:
 
 1. Run `suppyhq thread <id>`. Read the messages, the team's notes (`"direction": "note"`), and `customer_history`: the customer's other conversations, newest first.
 2. When an earlier conversation looks related, read it too: `suppyhq thread <earlier id>`.
-3. Find how the team answered the same question before: `suppyhq inbox --search "<key words>"`, then read the operator's replies (`"direction": "outbound"`) in those threads. Reuse what they said. Don't invent a policy, a price, or a promise that no earlier reply or note supports.
+3. Find how the team answered the same question before: `suppyhq inbox --search "<word>"`. The search matches what you type as one piece of text, not each word apart. Search one distinctive word or a short exact phrase (`refund`, `annual plan`), not a list of key words.
+4. In those threads, read only the replies the team sent: `"direction": "outbound"` with a `sent_at`. An outbound message with `"sent_at": null` is a draft, or a reply still in its cancel window. Nobody sent it, so it is not an answer the team gave.
+5. Reuse what the sent replies and the notes say. Don't invent a policy, a price, or a promise that they don't support.
 
 ### Draft rules
 
@@ -173,11 +175,11 @@ These are the rules every agent must follow. They're short. Memorize them.
 
 ```bash
 # triage
-suppyhq inbox | jq '.[] | select(.folder=="needs_you") | {id, subject, owner: .owner.name, customer: .customer.email}'
+suppyhq inbox --agent | jq '.[] | select(.folder=="needs_you") | {id, subject, owner: .owner.name, customer: .customer.email}'
 
 # read context and history, then draft
-suppyhq thread 42 | jq '{messages, earlier: .customer_history}'
-suppyhq inbox --search "refund annual plan" | jq '.[] | {id, subject, customer: .customer.email}'
+suppyhq thread 42 --agent | jq '{messages, earlier: .customer_history}'
+suppyhq inbox --search "annual plan" --agent | jq '.[] | {id, subject, customer: .customer.email}'
 echo "<p>Yes — out by Friday.</p>" | suppyhq reply 42 --draft
 
 # operator asked you to handle while they're in meetings
@@ -212,7 +214,7 @@ VIP is set by the operator (a click on the customer page in the app). Agents do 
 
 ```bash
 # List VIP threads first in a triage summary
-suppyhq inbox | jq '[.[] | select(.customer.vip_at != null)]'
+suppyhq inbox --agent | jq '[.[] | select(.customer.vip_at != null)]'
 ```
 
 In a triage summary, call out VIP threads first ("3 VIP threads waiting: …"). In a draft reply, the body itself doesn't change — VIP is about *order of attention*, not different language.
