@@ -1376,3 +1376,28 @@ func TestMCPSearchesAndShowsACustomer(t *testing.T) {
 		t.Errorf("MCP asked for %v, want %v", paths, want)
 	}
 }
+
+// The MCP list refuses what the CLI refuses: a blank or wrong-type filter,
+// or a mistyped key, must not list the whole inbox as the answer.
+func TestMCPListRefusesABlankOrMistypedFilter(t *testing.T) {
+	called := false
+	cfg := fakeInboxAPI(t, func(w http.ResponseWriter, r *http.Request) { called = true })
+	var conversations mcpDomain
+	for _, d := range allMCPDomains() {
+		if d.name == "conversations" {
+			conversations = d
+		}
+	}
+
+	for _, params := range []map[string]any{
+		{"q": "   "}, {"q": ""}, {"q": []any{"refund"}},
+		{"customer_id": 1.5}, {"customer_id": true}, {"customer_id": " "},
+		{"query": "refund"},
+	} {
+		result, _ := executeMCPAction(cfg, conversations, conversations.actions["list"], params)
+
+		if !result.IsError || called {
+			t.Errorf("%v: want an error and no request, got IsError %v, called %v", params, result.IsError, called)
+		}
+	}
+}

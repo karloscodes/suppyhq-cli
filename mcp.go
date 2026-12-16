@@ -225,7 +225,11 @@ func executeMCPAction(cfg *config, d mcpDomain, action mcpAction, params map[str
 
 	switch d.name + "." + action.name {
 	case "conversations.list":
-		body, err := apiGET(cfg, token, conversationsPath(paramString(params, "q"), paramString(params, "customer_id")))
+		search, customerID, err := listFilters(params)
+		if err != nil {
+			return mcpError("%v", err), nil
+		}
+		body, err := apiGET(cfg, token, conversationsPath(search, customerID))
 		if err != nil {
 			return mcpError("%v", err), nil
 		}
@@ -296,6 +300,21 @@ func executeMCPAction(cfg *config, d mcpDomain, action mcpAction, params map[str
 	default:
 		return mcpError("unsupported action"), nil
 	}
+}
+
+// listFilters reads the optional q and customer_id of conversations.list.
+// A filter that is given needs a value, and any other key is an error: a
+// blank value or a typo must not list the whole inbox as the answer.
+func listFilters(params map[string]any) (search, customerID string, err error) {
+	for key := range params {
+		if key != "q" && key != "customer_id" {
+			return "", "", fmt.Errorf("unknown param %q: list takes q and customer_id", key)
+		}
+		if paramString(params, key) == "" {
+			return "", "", fmt.Errorf("params.%s needs a value: words for q, an id for customer_id", key)
+		}
+	}
+	return paramString(params, "q"), paramString(params, "customer_id"), nil
 }
 
 func paramString(params map[string]any, key string) string {
