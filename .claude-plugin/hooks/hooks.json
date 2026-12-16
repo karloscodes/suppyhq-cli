@@ -7,7 +7,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "suppyhq agent-hook session-start",
+            "command": "command -v suppyhq >/dev/null 2>&1 && exec suppyhq agent-hook session-start || echo '{\"cli_installed\":false,\"message\":\"The suppyhq CLI is not installed, so the SuppyHQ MCP tools cannot start.\",\"hint\":\"Ask the user to run: curl -fsSL https://suppyhq.com/install-cli | bash, then: suppyhq auth login\"}'",
             "timeout": 5,
             "statusMessage": "Checking SuppyHQ status"
           }

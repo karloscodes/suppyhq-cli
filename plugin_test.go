@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"io/fs"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"regexp"
 	"runtime"
@@ -257,4 +258,63 @@ func TestNativeManifestsLoadTheMCPServer(t *testing.T) {
 			t.Errorf("gemini suppyhq server is %+v, want suppyhq [mcp]", server)
 		}
 	})
+}
+
+// Without the CLI, the plugin's MCP tools can't start, and Claude Code only
+// says that a server failed. The session hook tells the agent why, and the
+// one line that installs it.
+func TestSessionHookWithoutTheCLI(t *testing.T) {
+	out := runSessionHook(t, t.TempDir())
+
+	var payload map[string]any
+	if err := json.Unmarshal(out, &payload); err != nil {
+		t.Fatalf("the hook printed %q, not JSON: %v", out, err)
+	}
+	if payload["cli_installed"] != false {
+		t.Errorf("cli_installed = %v, want false", payload["cli_installed"])
+	}
+	if hint, _ := payload["hint"].(string); !strings.Contains(hint, "curl -fsSL https://suppyhq.com/install-cli | bash") {
+		t.Errorf("hint %q doesn't name the install line", hint)
+	}
+}
+
+func TestSessionHookWithTheCLI(t *testing.T) {
+	bin := t.TempDir()
+	fake := "#!/bin/sh\necho \"suppyhq $*\"\n"
+	if err := os.WriteFile(filepath.Join(bin, "suppyhq"), []byte(fake), 0o700); err != nil {
+		t.Fatal(err)
+	}
+
+	out := runSessionHook(t, bin)
+
+	if got := strings.TrimSpace(string(out)); got != "suppyhq agent-hook session-start" {
+		t.Errorf("the hook ran %q, want the CLI's own session-start hook", got)
+	}
+}
+
+// runSessionHook runs the Claude Code session hook as Claude Code does, in
+// a shell, with dir first on an otherwise minimal PATH.
+func runSessionHook(t *testing.T, dir string) []byte {
+	t.Helper()
+	if runtime.GOOS == "windows" {
+		t.Skip("the hook is a POSIX shell command")
+	}
+
+	var config struct {
+		Hooks map[string][]struct {
+			Hooks []struct{ Command string }
+		}
+	}
+	if err := json.Unmarshal(repoFile(t, ".claude-plugin/hooks/hooks.json"), &config); err != nil {
+		t.Fatal(err)
+	}
+	command := config.Hooks["SessionStart"][0].Hooks[0].Command
+
+	cmd := exec.Command("/bin/sh", "-c", command)
+	cmd.Env = []string{"PATH=" + dir + ":/usr/bin:/bin"}
+	out, err := cmd.Output()
+	if err != nil {
+		t.Fatalf("the hook failed: %v", err)
+	}
+	return out
 }
