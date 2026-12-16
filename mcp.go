@@ -7,6 +7,7 @@ import (
 	"io"
 	"log/slog"
 	"net/url"
+	"strconv"
 	"strings"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -33,8 +34,11 @@ func allMCPDomains() []mcpDomain {
 		{
 			name: "conversations", toolName: "suppyhq_conversations", title: "SuppyHQ Conversations",
 			actions: map[string]mcpAction{
-				"list": {name: "list", readOnly: true, schema: map[string]any{"type": "object", "properties": map[string]any{}}},
-				"show": {name: "show", readOnly: true, schema: map[string]any{"type": "object", "properties": map[string]any{"id": map[string]any{"type": "string", "description": "Conversation id"}}, "required": []string{"id"}}},
+				"list": {name: "list", readOnly: true, schema: map[string]any{"type": "object", "properties": map[string]any{
+					"q":           map[string]any{"type": "string", "description": "Search subjects, customers, and every message. Use it to find how a question was answered before"},
+					"customer_id": map[string]any{"type": "string", "description": "Only this customer's conversations"},
+				}}},
+				"show": {name: "show", readOnly: true, schema: map[string]any{"type": "object", "properties": map[string]any{"id": map[string]any{"type": "string", "description": "Conversation id. The answer includes customer_history: the customer's other conversations"}}, "required": []string{"id"}}},
 				"reply": {name: "reply", readOnly: false, schema: map[string]any{"type": "object", "properties": map[string]any{
 					"id": map[string]any{"type": "string"}, "body_html": map[string]any{"type": "string"},
 					"draft": map[string]any{"type": "boolean"}, "confirm": map[string]any{"type": "boolean", "description": "Required true to send (not draft)"},
@@ -49,6 +53,7 @@ func allMCPDomains() []mcpDomain {
 			name: "customers", toolName: "suppyhq_customers", title: "SuppyHQ Customers",
 			actions: map[string]mcpAction{
 				"list": {name: "list", readOnly: true, schema: map[string]any{"type": "object", "properties": map[string]any{}}},
+				"show": {name: "show", readOnly: true, schema: map[string]any{"type": "object", "properties": map[string]any{"id": map[string]any{"type": "string", "description": "Customer id"}}, "required": []string{"id"}}},
 			},
 		},
 		{
@@ -220,7 +225,7 @@ func executeMCPAction(cfg *config, d mcpDomain, action mcpAction, params map[str
 
 	switch d.name + "." + action.name {
 	case "conversations.list":
-		body, err := apiGET(cfg, token, "/api/v1/conversations")
+		body, err := apiGET(cfg, token, conversationsPath(paramString(params, "q"), paramString(params, "customer_id")))
 		if err != nil {
 			return mcpError("%v", err), nil
 		}
@@ -269,6 +274,16 @@ func executeMCPAction(cfg *config, d mcpDomain, action mcpAction, params map[str
 			return mcpError("%v", err), nil
 		}
 		return mcpRawJSON(body)
+	case "customers.show":
+		id := paramString(params, "id")
+		if id == "" {
+			return mcpError("params.id is required"), nil
+		}
+		body, err := apiGET(cfg, token, "/api/v1/customers/"+url.PathEscape(id))
+		if err != nil {
+			return mcpError("%v", err), nil
+		}
+		return mcpRawJSON(body)
 	case "customers.list":
 		body, err := apiGET(cfg, token, "/api/v1/customers")
 		if err != nil {
@@ -286,6 +301,10 @@ func executeMCPAction(cfg *config, d mcpDomain, action mcpAction, params map[str
 func paramString(params map[string]any, key string) string {
 	if params == nil {
 		return ""
+	}
+	// JSON numbers arrive as float64: an agent may send {"id": 42}.
+	if n, ok := params[key].(float64); ok && n == float64(int64(n)) {
+		return strconv.FormatInt(int64(n), 10)
 	}
 	v, _ := params[key].(string)
 	return strings.TrimSpace(v)

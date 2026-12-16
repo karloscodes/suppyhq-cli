@@ -104,6 +104,23 @@ func apiRequestOnce(cfg *config, token, method, path string, form url.Values) ([
 	return respBody, resp.StatusCode, nil
 }
 
+// conversationsPath lists the inbox, or searches it the way the desk's ⌘K
+// does (subjects, customers, every message), or lists one customer's
+// threads. An empty value adds nothing.
+func conversationsPath(search, customerID string) string {
+	query := url.Values{}
+	if search != "" {
+		query.Set("q", search)
+	}
+	if customerID != "" {
+		query.Set("customer_id", customerID)
+	}
+	if len(query) == 0 {
+		return "/api/v1/conversations"
+	}
+	return "/api/v1/conversations?" + query.Encode()
+}
+
 func inboxBreadcrumbs(data any) []breadcrumb {
 	crumbs := []breadcrumb{}
 	// Suggest thread reads for the first few open conversations when possible.

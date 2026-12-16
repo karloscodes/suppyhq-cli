@@ -1,7 +1,7 @@
 {
   "name": "suppyhq",
   "displayName": "SuppyHQ",
-  "version": "0.4.8",
+  "version": "0.4.9",
   "description": "Work your SuppyHQ support inbox from your coding agent. Read customer history, draft replies, and send only if you allow it.",
   "author": {
     "name": "SuppyHQ",

@@ -176,7 +176,11 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 
 	switch cmd {
 	case "inbox":
-		body, err := apiGET(cfg, token, "/api/v1/conversations")
+		search, customerID, err := splitInboxFlags(rest)
+		if err != nil {
+			return emitError(stderr, stdout, outMode, err)
+		}
+		body, err := apiGET(cfg, token, conversationsPath(search, customerID))
 		if err != nil {
 			return emitError(stderr, stdout, outMode, err)
 		}
@@ -198,6 +202,20 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 			return emitError(stderr, stdout, outMode, err)
 		}
 		return emitSuccess(stdout, outMode, data, summarizeThread(data), threadBreadcrumbs(rest[0], true))
+	case "customer":
+		if len(rest) != 1 {
+			return emitError(stderr, stdout, outMode, errUsage("customer: give one customer id"))
+		}
+		body, err := apiGET(cfg, token, "/api/v1/customers/"+url.PathEscape(rest[0]))
+		if err != nil {
+			return emitError(stderr, stdout, outMode, err)
+		}
+		data, err := decodeJSONData(body)
+		if err != nil {
+			return emitError(stderr, stdout, outMode, err)
+		}
+		crumbs := []breadcrumb{{Action: "history", Cmd: "suppyhq inbox --customer " + rest[0]}}
+		return emitSuccess(stdout, outMode, data, "customer", crumbs)
 	case "customers":
 		body, err := apiGET(cfg, token, "/api/v1/customers")
 		if err != nil {
@@ -282,6 +300,35 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 }
 
 var errReplyCancelled = fmt.Errorf("reply cancelled")
+
+// splitInboxFlags reads `inbox --search <words> --customer <id>`, with or
+// without "=". Anything else is an error: a typo must not list the whole
+// inbox as if it were the answer.
+func splitInboxFlags(args []string) (search, customerID string, err error) {
+	for i := 0; i < len(args); i++ {
+		name, value, hasValue := strings.Cut(args[i], "=")
+		if name != "--search" && name != "--customer" {
+			return "", "", errUsage("inbox: unknown argument " + args[i])
+		}
+		if !hasValue {
+			if i+1 >= len(args) {
+				return "", "", errUsage("inbox: " + name + " needs a value")
+			}
+			i++
+			value = args[i]
+		}
+		value = strings.TrimSpace(value)
+		if value == "" {
+			return "", "", errUsage("inbox: " + name + " needs a value")
+		}
+		if name == "--search" {
+			search = value
+		} else {
+			customerID = value
+		}
+	}
+	return search, customerID, nil
+}
 
 type replyFlags struct {
 	draft, yes, replace bool
@@ -1393,7 +1440,10 @@ MCP:
 
 Read:
   inbox                         List conversations
-  thread <id>                   Show one conversation with messages
+  inbox --search <words>        Search subjects, customers, and every message
+  inbox --customer <id>         One customer's conversations
+  thread <id>                   Show one conversation with messages and the customer's other threads
+  customer <id>                 Show one customer with purchases
   customers                     List customers
 
 Write:

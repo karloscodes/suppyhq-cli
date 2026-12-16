@@ -41,8 +41,12 @@ func commandCatalog() []commandSpec {
 				{Name: "logout", Path: "suppyhq auth logout", Short: "Forget stored credentials"},
 			},
 		},
-		{Name: "inbox", Path: "suppyhq inbox", Short: "List conversations", Notes: []string{"Requires read scope"}},
-		{Name: "thread", Path: "suppyhq thread <id>", Short: "Show one conversation with messages", Notes: []string{"Requires read scope"}},
+		{Name: "inbox", Path: "suppyhq inbox", Short: "List conversations", Flags: []flagSpec{
+			{Name: "search", Type: "string", Usage: "Search subjects, customers, and every message, as the desk's search does"},
+			{Name: "customer", Type: "string", Usage: "Only this customer's conversations (customer id)"},
+		}, Notes: []string{"Requires read scope"}},
+		{Name: "thread", Path: "suppyhq thread <id>", Short: "Show one conversation with messages", Notes: []string{"Requires read scope", "customer_history lists the customer's other conversations, newest first"}},
+		{Name: "customer", Path: "suppyhq customer <id>", Short: "Show one customer with purchases", Notes: []string{"Requires read scope"}},
 		{Name: "customers", Path: "suppyhq customers", Short: "List customers", Notes: []string{"VIP customers have vip_at set"}},
 		{
 			Name:  "reply",

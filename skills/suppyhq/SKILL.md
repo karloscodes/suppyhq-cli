@@ -8,6 +8,7 @@ triggers:
   - suppyhq inbox
   - suppyhq reply
   - suppyhq customers
+  - suppyhq customer
   - suppyhq thread
   - suppyhq note
 invocable: true
@@ -68,10 +69,15 @@ Three domain tools: `suppyhq_conversations`, `suppyhq_customers`, `suppyhq_ident
 ### Read
 
 ```bash
-suppyhq inbox                  # the 100 newest conversations, Spam and Blocked left out
-suppyhq thread <id>            # one conversation + messages
-suppyhq customers              # list customers
+suppyhq inbox                    # the 100 newest conversations, Spam and Blocked left out
+suppyhq inbox --search "<words>" # search subjects, customers, and every message
+suppyhq inbox --customer <id>    # one customer's conversations
+suppyhq thread <id>              # one conversation: messages, notes, and customer_history
+suppyhq customer <id>            # one customer, with purchases
+suppyhq customers                # list customers
 ```
+
+`--search`, `--customer`, and `suppyhq customer` need CLI v0.4.9 or later. In MCP: `suppyhq_conversations` `list` takes `q` and `customer_id`, and `suppyhq_customers` has `show`.
 
 All return JSON. Pipe through `jq` for filtering, or feed straight into an LLM for summarization.
 
@@ -143,6 +149,14 @@ Goes out after a 30-second cancel window. One exception: your first reply to som
 
 **Sending needs its own permission.** Intent is not enough on its own: if this agent wasn't granted `send`, `reply --yes` fails with `403 Forbidden` and nothing reaches the customer. When that happens, don't retry and don't look for another way to send. Save the same body with `--draft` and tell the operator: *"I don't have permission to send, so I saved it as a draft in your composer. To let me send, re-run `suppyhq auth login --allow-send` and tick Send replies."*
 
+### Read the history before you draft
+
+The operator reads the customer's past before they answer. Do the same:
+
+1. Run `suppyhq thread <id>`. Read the messages, the team's notes (`"direction": "note"`), and `customer_history`: the customer's other conversations, newest first.
+2. When an earlier conversation looks related, read it too: `suppyhq thread <earlier id>`.
+3. Find how the team answered the same question before: `suppyhq inbox --search "<key words>"`, then read the operator's replies (`"direction": "outbound"`) in those threads. Reuse what they said. Don't invent a policy, a price, or a promise that no earlier reply or note supports.
+
 ### Draft rules
 
 These are the rules every agent must follow. They're short. Memorize them.
@@ -161,8 +175,9 @@ These are the rules every agent must follow. They're short. Memorize them.
 # triage
 suppyhq inbox | jq '.[] | select(.folder=="needs_you") | {id, subject, owner: .owner.name, customer: .customer.email}'
 
-# read context, then draft
-suppyhq thread 42 | jq '.messages'
+# read context and history, then draft
+suppyhq thread 42 | jq '{messages, earlier: .customer_history}'
+suppyhq inbox --search "refund annual plan" | jq '.[] | {id, subject, customer: .customer.email}'
 echo "<p>Yes — out by Friday.</p>" | suppyhq reply 42 --draft
 
 # operator asked you to handle while they're in meetings

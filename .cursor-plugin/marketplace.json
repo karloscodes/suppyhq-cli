@@ -8,7 +8,7 @@
     {
       "name": "suppyhq",
       "description": "Work your SuppyHQ support inbox from your coding agent. Read customer history, draft replies, and send only if you allow it.",
-      "version": "0.4.8",
+      "version": "0.4.9",
       "source": "./"
     }
   ]

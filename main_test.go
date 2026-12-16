@@ -1280,3 +1280,99 @@ func TestRun_ReplyEndToEnd(t *testing.T) {
 		t.Errorf("missing id in output: %s", stdout.String())
 	}
 }
+
+// ─── history and search: what an agent reads before it drafts ───────
+
+// fakeInboxAPI answers the token call and hands every other request to
+// handle, with the CLI configured to talk to it.
+func fakeInboxAPI(t *testing.T, handle http.HandlerFunc) *config {
+	t.Helper()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/oauth/token" {
+			w.Write([]byte(`{"access_token":"tok"}`))
+			return
+		}
+		handle(w, r)
+	}))
+	t.Cleanup(srv.Close)
+
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("SUPPYHQ_API_URL", "")
+	t.Setenv("SUPPYHQ_CLIENT_ID", "")
+	t.Setenv("SUPPYHQ_CLIENT_SECRET", "")
+	cfg := &config{APIURL: srv.URL, ClientID: "id", ClientSecret: "secret"}
+	if err := saveConfig(cfg); err != nil {
+		t.Fatal(err)
+	}
+	return cfg
+}
+
+func TestInboxSearchesAndNarrowsToOneCustomer(t *testing.T) {
+	var asked url.Values
+	fakeInboxAPI(t, func(w http.ResponseWriter, r *http.Request) {
+		asked = r.URL.Query()
+		w.Write([]byte(`[{"id":7,"subject":"Refund?"}]`))
+	})
+
+	var stdout, stderr bytes.Buffer
+	code := run([]string{"inbox", "--search", "refund policy", "--customer=42"}, nil, &stdout, &stderr)
+
+	if code != 0 {
+		t.Fatalf("want 0, got %d (stderr=%s)", code, stderr.String())
+	}
+	if asked.Get("q") != "refund policy" || asked.Get("customer_id") != "42" {
+		t.Errorf("the CLI asked for %v", asked)
+	}
+}
+
+// A mistyped flag or an empty search must not list the whole inbox as if
+// it were the answer.
+func TestInboxRefusesAMistypedFlagOrAnEmptySearch(t *testing.T) {
+	called := false
+	fakeInboxAPI(t, func(w http.ResponseWriter, r *http.Request) { called = true })
+
+	for _, args := range [][]string{{"inbox", "--serch", "refund"}, {"inbox", "--search", ""}, {"inbox", "--customer="}} {
+		var stdout, stderr bytes.Buffer
+		code := run(args, nil, &stdout, &stderr)
+
+		if code == 0 || called {
+			t.Errorf("%v: want a usage error and no request, got code %d, called %v", args, code, called)
+		}
+	}
+}
+
+func TestCustomerShowsPurchases(t *testing.T) {
+	fakeInboxAPI(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/api/v1/customers/42" {
+			t.Errorf("unexpected path: %s", r.URL.Path)
+		}
+		w.Write([]byte(`{"id":42,"email":"ana@example.com","purchases":[{"product":"Pro"}]}`))
+	})
+
+	var stdout, stderr bytes.Buffer
+	code := run([]string{"customer", "42"}, nil, &stdout, &stderr)
+
+	if code != 0 || !strings.Contains(stdout.String(), `"purchases"`) {
+		t.Errorf("code %d, output %s", code, stdout.String())
+	}
+}
+
+func TestMCPSearchesAndShowsACustomer(t *testing.T) {
+	var paths []string
+	cfg := fakeInboxAPI(t, func(w http.ResponseWriter, r *http.Request) {
+		paths = append(paths, r.URL.RequestURI())
+		w.Write([]byte(`{}`))
+	})
+	tools := map[string]mcpDomain{}
+	for _, d := range allMCPDomains() {
+		tools[d.name] = d
+	}
+
+	executeMCPAction(cfg, tools["conversations"], tools["conversations"].actions["list"], map[string]any{"q": "refund", "customer_id": "42"})
+	executeMCPAction(cfg, tools["customers"], tools["customers"].actions["show"], map[string]any{"id": float64(42)})
+
+	want := []string{"/api/v1/conversations?customer_id=42&q=refund", "/api/v1/customers/42"}
+	if strings.Join(paths, " ") != strings.Join(want, " ") {
+		t.Errorf("MCP asked for %v, want %v", paths, want)
+	}
+}

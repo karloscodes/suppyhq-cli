@@ -1,6 +1,6 @@
 {
   "name": "suppyhq",
-  "version": "0.4.8",
+  "version": "0.4.9",
   "description": "SuppyHQ inbox integration for Claude Code: triage conversations, draft replies, MCP tools.",
   "author": {
     "name": "SuppyHQ",
